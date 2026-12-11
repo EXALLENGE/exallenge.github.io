@@ -57,6 +57,16 @@ const ru = {
             "Запрос проходит уровни по очереди, и каждый следующий имеет смысл только если предыдущий прошёл. Сначала имя shop.example должно стать адресом: это DNS. Потом пакет должен дойти до этого адреса: это маршрут, его проверяет ping. Потом браузер открывает конкретный порт 443: это L4. Если соединение установилось, проверяется сертификат, TLS. И только после этого приходит код HTTP, L7. Пока порт молчит, сертификата и кода страницы ещё нет.",
             "С ноутбука не починить ни роутер провайдера, ни сервер магазина. Диагноз — слово в файле ~/layer.txt: DNS, L3, L4, TLS или L7. Рядом нужна команда, которая показывает сам симптом. Если записать уровень раньше, чем его подтвердили, файл можно переписать: цель смотрит на то, что лежит в файле сейчас.",
         ],
+        commandsTitle: "На этом ноутбуке отвечают только эти команды. Любая другая печатает command not found.",
+        commands: [
+            "dig — имя в адрес",
+            "ping — доходит ли пакет до адреса",
+            "curl — запрос к сайту",
+            "nc — открыт ли порт",
+            "echo — записать строку в файл",
+            "cat — прочитать файл",
+            "ls — что лежит в каталоге",
+        ],
         hints: [
             "dig shop.example — есть ли адрес в ответе. Если есть, DNS уже ни при чём.",
             "ping -c 2 shop.example — доходят ли пакеты. Ответ ping не проверяет порт сайта.",
@@ -282,6 +292,16 @@ const en = {
             "The buyer opens https://shop.example/catalog. The page spins for a long time and only then shows an error. The long wait already hints that the machine at the other end did not refuse at once. A refused port comes back in milliseconds. Silence lasts until the timeout.",
             "The request walks the layers in order, and each next one matters only if the previous one succeeded. First the name shop.example has to become an address: that is DNS. Then a packet has to reach that address: that is the route, and ping checks it. Then the browser opens the specific port 443: that is L4. If the connection is established, the certificate is checked, TLS. Only after that does an HTTP status arrive, L7. While the port is silent, there is no certificate and no page status yet.",
             "From the laptop you cannot fix the provider's router or the shop server. The diagnosis is a word in ~/layer.txt: DNS, L3, L4, TLS, or L7. Next to it you need a command that shows the symptom itself. If the layer is written before it was confirmed, the file can be rewritten: the goal looks at what is in the file now.",
+        ],
+        commandsTitle: "Only these commands answer on this laptop. Anything else prints command not found.",
+        commands: [
+            "dig — turn a name into an address",
+            "ping — whether a packet reaches the address",
+            "curl — request the site",
+            "nc — whether a port is open",
+            "echo — write a line into a file",
+            "cat — read a file",
+            "ls — what is in a directory",
         ],
         hints: [
             "dig shop.example — is there an address in the answer. If there is, DNS is already out of it.",
