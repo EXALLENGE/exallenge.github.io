@@ -7,6 +7,7 @@ import { LangSwitch, useI18n } from "./i18n.js";
 import { KubeLab } from "./KubeLab.js";
 import { LabTerminal } from "./LabTerminal.js";
 import { LatencyLab } from "./LatencyLab.js";
+import { track } from "./track.js";
 const problems = [
     { id: "laptop", group: "networks" },
     { id: "lb", group: "networks" },
@@ -21,7 +22,7 @@ function isProblem(id) {
     return problems.some((item) => item.id === id);
 }
 export function App() {
-    const { text } = useI18n();
+    const { lang, text } = useI18n();
     const { pathname } = useLocation();
     const id = pathname.replace(/^\/+|\/+$/g, "");
     const problem = isProblem(id) ? id : null;
@@ -51,6 +52,11 @@ export function App() {
         document.title = problem ? text.problems[problem].title : text.tocTitle;
         window.scrollTo(0, 0);
     }, [pathname, problem, text]);
+    useEffect(() => {
+        if (unknown)
+            return;
+        track({ kind: "open", path: pathname, lang, incident: problem });
+    }, [pathname, problem, unknown, lang]);
     return (_jsxs("main", { className: "page", children: [_jsx(LangSwitch, {}), unknown ? _jsx(Navigate, { to: "/", replace: true }) : null, problem === null && !unknown ? _jsx(Contents, { done: done }) : null, _jsxs("div", { hidden: problem !== "laptop", children: [_jsx(Back, {}), _jsx("p", { className: "kicker", children: text.laptop.kicker }), _jsx("h1", { children: text.problems.laptop.title }), _jsx(ShopStory, { title: text.laptop.storyTitle, paragraphs: text.laptop.paragraphs, callout: text.laptop.callout, prompt: text.prompts.laptop }), _jsx(Signals, {}), _jsx(LabTerminal, { incident: "laptop", title: text.laptop.incidentTitle, intro: text.laptop.intro, story: text.laptop.story, hints: text.laptop.hints, onDone: onLaptop })] }), _jsxs("div", { hidden: problem !== "lb", children: [_jsx(Back, {}), _jsx("p", { className: "kicker", children: text.lb.kicker }), _jsx("h1", { children: text.problems.lb.title }), _jsx(ShopStory, { title: text.lb.storyTitle, paragraphs: text.lb.paragraphs, prompt: text.prompts.lb }), _jsx(Signals, {}), _jsx(LabTerminal, { incident: "lb", title: text.lb.incidentTitle, intro: text.lb.intro, story: text.lb.story, hints: text.lb.hints, onDone: onLb })] }), _jsxs("div", { hidden: problem !== "slow", children: [_jsx(Back, {}), _jsx(LatencyLab, { onDone: onSlow })] }), _jsxs("div", { hidden: problem !== "disk" && problem !== "cpu", children: [_jsx(Back, {}), _jsx(HostLab, { focus: problem === "cpu" ? "cpu" : "disk", onDisk: onDisk, onCpu: onCpu })] }), _jsxs("div", { hidden: problem !== "crash" && problem !== "endpoints" && problem !== "rollout", children: [_jsx(Back, {}), _jsx(KubeLab, { focus: problem === "endpoints" ? "endpoints" : problem === "rollout" ? "rollout" : "crash", onCrash: onCrash, onEndpoints: onEndpoints, onRollout: onRollout })] })] }));
 }
 function Contents({ done }) {
