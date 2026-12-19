@@ -5,16 +5,24 @@ import { CopyPrompt } from "./CopyPrompt.js";
 import { useI18n } from "./i18n.js";
 import { track } from "./track.js";
 import { createCluster, goalsFor, runKube } from "./kube.js";
-export function KubeLab({ focus, onCrash, onEndpoints, onRollout, }) {
+export function KubeLab({ focus, onCrash, onEndpoints, onRollout, onPort, onPending, onReady, }) {
     const { text } = useI18n();
     const page = text.kube;
-    return (_jsxs(_Fragment, { children: [_jsxs("div", { hidden: focus !== "crash", children: [_jsx("p", { className: "kicker", children: page.kicker }), _jsx("h1", { children: text.problems.crash.title }), _jsx(ClusterCard, {}), _jsx(KubeTerminal, { kind: "crash", title: page.crashTitle, intro: page.crashIntro, story: page.crashStory, hints: page.crashHints, commands: page.crashCommands, commandsTitle: page.crashCommandsTitle, onDone: onCrash })] }), _jsxs("div", { hidden: focus !== "endpoints", children: [_jsx("p", { className: "kicker", children: page.kicker }), _jsx("h1", { children: text.problems.endpoints.title }), _jsx(ClusterCard, {}), _jsx(KubeTerminal, { kind: "endpoints", title: page.endpointsTitle, intro: page.endpointsIntro, story: page.endpointsStory, hints: page.endpointsHints, commands: page.endpointsCommands, commandsTitle: page.endpointsCommandsTitle, onDone: onEndpoints })] }), _jsxs("div", { hidden: focus !== "rollout", children: [_jsx("p", { className: "kicker", children: page.kicker }), _jsx("h1", { children: text.problems.rollout.title }), _jsx(ClusterCard, {}), _jsx(KubeTerminal, { kind: "rollout", title: page.rolloutTitle, intro: page.rolloutIntro, story: page.rolloutStory, hints: page.rolloutHints, commands: page.rolloutCommands, commandsTitle: page.rolloutCommandsTitle, onDone: onRollout })] })] }));
+    const panels = [
+        { kind: "crash", title: page.crashTitle, intro: page.crashIntro, story: page.crashStory, hints: page.crashHints, commands: page.crashCommands, commandsTitle: page.crashCommandsTitle, onDone: onCrash, label: page.crashCommand },
+        { kind: "endpoints", title: page.endpointsTitle, intro: page.endpointsIntro, story: page.endpointsStory, hints: page.endpointsHints, commands: page.endpointsCommands, commandsTitle: page.endpointsCommandsTitle, onDone: onEndpoints, label: page.endpointsCommand },
+        { kind: "rollout", title: page.rolloutTitle, intro: page.rolloutIntro, story: page.rolloutStory, hints: page.rolloutHints, commands: page.rolloutCommands, commandsTitle: page.rolloutCommandsTitle, onDone: onRollout, label: page.rolloutCommand },
+        { kind: "port", title: page.portTitle, intro: page.portIntro, story: page.portStory, hints: page.portHints, commands: page.portCommands, commandsTitle: page.portCommandsTitle, onDone: onPort, label: page.portCommand },
+        { kind: "pending", title: page.pendingTitle, intro: page.pendingIntro, story: page.pendingStory, hints: page.pendingHints, commands: page.pendingCommands, commandsTitle: page.pendingCommandsTitle, onDone: onPending, label: page.pendingCommand },
+        { kind: "ready", title: page.readyTitle, intro: page.readyIntro, story: page.readyStory, hints: page.readyHints, commands: page.readyCommands, commandsTitle: page.readyCommandsTitle, onDone: onReady, label: page.readyCommand },
+    ];
+    return (_jsx(_Fragment, { children: panels.map((panel) => (_jsxs("div", { hidden: focus !== panel.kind, children: [_jsx("p", { className: "kicker", children: page.kicker }), _jsx("h1", { children: text.problems[panel.kind].title }), _jsx(ClusterCard, {}), _jsx(KubeTerminal, { kind: panel.kind, title: panel.title, intro: panel.intro, story: panel.story, hints: panel.hints, commands: panel.commands, commandsTitle: panel.commandsTitle, label: panel.label, onDone: panel.onDone })] }, panel.kind))) }));
 }
 function ClusterCard() {
     const { text } = useI18n();
     return (_jsxs("section", { className: "card", children: [_jsx("h2", { children: text.kube.clusterTitle }), _jsx("div", { className: "story", children: text.kube.cluster.map((paragraph) => (_jsx("p", { className: "lede", children: paragraph }, paragraph))) })] }));
 }
-function KubeTerminal({ kind, title, intro, story, hints, commands, commandsTitle, onDone, }) {
+function KubeTerminal({ kind, title, intro, story, hints, commands, commandsTitle, label, onDone, }) {
     const [cluster, setCluster] = useState(() => createCluster(kind));
     const [lines, setLines] = useState([]);
     const [value, setValue] = useState("");
@@ -28,11 +36,6 @@ function KubeTerminal({ kind, title, intro, story, hints, commands, commandsTitl
     const done = goals.every((goal) => goal.done);
     const finished = goals.filter((goal) => goal.done).map((goal) => goal.id).join(",");
     const prompt = "learner@laptop:~#";
-    const label = kind === "crash"
-        ? text.kube.crashCommand
-        : kind === "endpoints"
-            ? text.kube.endpointsCommand
-            : text.kube.rolloutCommand;
     useEffect(() => {
         onDone(done);
     }, [done, onDone]);

@@ -15,7 +15,7 @@ export function LabTerminal({ incident, title, intro, story, hints, commands, co
     const goals = goalsFor(machine, lang);
     const done = goals.every((goal) => goal.done);
     const finished = goals.filter((goal) => goal.done).map((goal) => goal.id).join(",");
-    const prompt = incident === "laptop" ? "root@laptop:~#" : "root@lb:~#";
+    const prompt = incident === "laptop" ? "root@laptop:~#" : incident === "dns" ? "root@move:~#" : "root@lb:~#";
     useEffect(() => {
         onDone(done);
     }, [done, onDone]);

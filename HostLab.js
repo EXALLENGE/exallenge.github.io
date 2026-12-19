@@ -5,16 +5,25 @@ import { CopyPrompt } from "./CopyPrompt.js";
 import { createHost, goalsFor, runHost } from "./host.js";
 import { useI18n } from "./i18n.js";
 import { track } from "./track.js";
-export function HostLab({ focus, onDisk, onCpu, }) {
+export function HostLab({ focus, onDisk, onCpu, onFull, onOom, }) {
     const { text } = useI18n();
     const page = text.host;
-    return (_jsxs(_Fragment, { children: [_jsxs("div", { hidden: focus !== "disk", children: [_jsx("p", { className: "kicker", children: page.kicker }), _jsx("h1", { children: page.title }), _jsx(Method, {}), _jsx(HostTerminal, { kind: "disk", title: page.diskTitle, intro: page.diskIntro, story: page.diskStory, hints: page.diskHints, commands: page.diskCommands, commandsTitle: page.diskCommandsTitle, onDone: onDisk })] }), _jsxs("div", { hidden: focus !== "cpu", children: [_jsx("p", { className: "kicker", children: page.kicker }), _jsx("h1", { children: page.title }), _jsx(Method, {}), _jsx(HostTerminal, { kind: "cpu", title: page.cpuTitle, intro: page.cpuIntro, story: page.cpuStory, hints: page.cpuHints, commands: page.cpuCommands, commandsTitle: page.cpuCommandsTitle, onDone: onCpu })] })] }));
+    const panels = [
+        { kind: "disk", title: page.diskTitle, intro: page.diskIntro, story: page.diskStory, hints: page.diskHints, commands: page.diskCommands, commandsTitle: page.diskCommandsTitle, onDone: onDisk, label: page.diskCommand, method: true },
+        { kind: "cpu", title: page.cpuTitle, intro: page.cpuIntro, story: page.cpuStory, hints: page.cpuHints, commands: page.cpuCommands, commandsTitle: page.cpuCommandsTitle, onDone: onCpu, label: page.cpuCommand, method: true },
+        { kind: "full", title: page.fullTitle, intro: page.fullIntro, story: page.fullStory, hints: page.fullHints, commands: page.fullCommands, commandsTitle: page.fullCommandsTitle, onDone: onFull, label: page.fullCommand, method: false },
+        { kind: "oom", title: page.oomTitle, intro: page.oomIntro, story: page.oomStory, hints: page.oomHints, commands: page.oomCommands, commandsTitle: page.oomCommandsTitle, onDone: onOom, label: page.oomCommand, method: false },
+    ];
+    return (_jsx(_Fragment, { children: panels.map((panel) => (_jsxs("div", { hidden: focus !== panel.kind, children: [_jsx("p", { className: "kicker", children: page.kicker }), _jsx("h1", { children: page.title }), panel.method ? _jsx(Method, {}) : _jsx(ShortMethod, { title: panel.kind === "full" ? page.fullMethodTitle : page.oomMethodTitle, paragraphs: panel.kind === "full" ? page.fullMethod : page.oomMethod }), _jsx(HostTerminal, { kind: panel.kind, title: panel.title, intro: panel.intro, story: panel.story, hints: panel.hints, commands: panel.commands, commandsTitle: panel.commandsTitle, label: panel.label, onDone: panel.onDone })] }, panel.kind))) }));
+}
+function ShortMethod({ title, paragraphs }) {
+    return (_jsxs("section", { className: "card", children: [_jsx("h2", { children: title }), _jsx("div", { className: "story", children: paragraphs.map((paragraph) => (_jsx("p", { className: "lede", children: paragraph }, paragraph))) })] }));
 }
 function Method() {
     const { text } = useI18n();
     return (_jsxs("section", { className: "card", children: [_jsx("h2", { children: text.host.methodTitle }), _jsx("div", { className: "story", children: text.host.method.map((paragraph) => (_jsx("p", { className: "lede", children: paragraph }, paragraph))) }), _jsx("div", { className: "callout", children: text.host.callout })] }));
 }
-function HostTerminal({ kind, title, intro, story, hints, commands, commandsTitle, onDone, }) {
+function HostTerminal({ kind, title, intro, story, hints, commands, commandsTitle, label, onDone, }) {
     const [host, setHost] = useState(() => createHost(kind));
     const [lines, setLines] = useState([]);
     const [value, setValue] = useState("");
@@ -27,7 +36,7 @@ function HostTerminal({ kind, title, intro, story, hints, commands, commandsTitl
     const goals = goalsFor(host, lang);
     const done = goals.every((goal) => goal.done);
     const finished = goals.filter((goal) => goal.done).map((goal) => goal.id).join(",");
-    const prompt = kind === "disk" ? "root@api-disk:~#" : "root@api-cpu:~#";
+    const prompt = `root@api-${kind}:~#`;
     useEffect(() => {
         onDone(done);
     }, [done, onDone]);
@@ -66,7 +75,7 @@ function HostTerminal({ kind, title, intro, story, hints, commands, commandsTitl
         setValue("");
         track({ kind: "command", lang, incident: kind, detail: command });
     }
-    return (_jsxs("section", { className: "card", id: kind, children: [_jsx("h2", { children: title }), _jsx("p", { className: "lede", children: intro }), _jsx("div", { className: "story", children: story.map((paragraph) => (_jsx("p", { className: "lede", children: paragraph }, paragraph))) }), _jsx(CopyPrompt, { text: text.prompts[kind] }), _jsx("p", { className: "lede", children: text.goalsHost }), _jsx("ol", { className: "goals", children: goals.map((goal, index) => (_jsxs("li", { className: goal.done ? "done" : undefined, children: [_jsxs("strong", { children: [index + 1, ". ", goal.done ? text.done : "", goal.title] }), goal.note ? _jsx("p", { className: "note", children: goal.note }) : null] }, goal.id))) }), _jsx(CommandList, { title: commandsTitle, commands: commands }), _jsxs("div", { className: "term", children: [_jsx("div", { className: "log scroll", ref: logRef, children: lines.map((line, index) => (_jsxs("div", { children: [_jsxs("div", { children: [_jsx("span", { className: "prompt", children: prompt }), " ", line.command] }), line.output ? _jsx("div", { children: line.output }) : null] }, `${line.command}-${index}`))) }), _jsxs("form", { onSubmit: submit, children: [_jsx("span", { className: "prompt", children: prompt }), _jsx("input", { "aria-label": kind === "disk" ? text.host.diskCommand : text.host.cpuCommand, value: value, spellCheck: false, autoCapitalize: "off", onChange: (event) => setValue(event.target.value) }), _jsx("button", { type: "submit", children: text.run })] })] }), _jsxs("div", { className: "row", style: { marginTop: 12 }, children: [_jsx("button", { type: "button", className: "ghost", onClick: () => setShownHints((count) => Math.min(hints.length, count + 1)), disabled: shownHints >= hints.length, children: text.hint(Math.min(shownHints + 1, hints.length), hints.length) }), _jsx("button", { type: "button", className: "ghost", onClick: () => {
+    return (_jsxs("section", { className: "card", id: kind, children: [_jsx("h2", { children: title }), _jsx("p", { className: "lede", children: intro }), _jsx("div", { className: "story", children: story.map((paragraph) => (_jsx("p", { className: "lede", children: paragraph }, paragraph))) }), _jsx(CopyPrompt, { text: text.prompts[kind] }), _jsx("p", { className: "lede", children: text.goalsHost }), _jsx("ol", { className: "goals", children: goals.map((goal, index) => (_jsxs("li", { className: goal.done ? "done" : undefined, children: [_jsxs("strong", { children: [index + 1, ". ", goal.done ? text.done : "", goal.title] }), goal.note ? _jsx("p", { className: "note", children: goal.note }) : null] }, goal.id))) }), _jsx(CommandList, { title: commandsTitle, commands: commands }), _jsxs("div", { className: "term", children: [_jsx("div", { className: "log scroll", ref: logRef, children: lines.map((line, index) => (_jsxs("div", { children: [_jsxs("div", { children: [_jsx("span", { className: "prompt", children: prompt }), " ", line.command] }), line.output ? _jsx("div", { children: line.output }) : null] }, `${line.command}-${index}`))) }), _jsxs("form", { onSubmit: submit, children: [_jsx("span", { className: "prompt", children: prompt }), _jsx("input", { "aria-label": label, value: value, spellCheck: false, autoCapitalize: "off", onChange: (event) => setValue(event.target.value) }), _jsx("button", { type: "submit", children: text.run })] })] }), _jsxs("div", { className: "row", style: { marginTop: 12 }, children: [_jsx("button", { type: "button", className: "ghost", onClick: () => setShownHints((count) => Math.min(hints.length, count + 1)), disabled: shownHints >= hints.length, children: text.hint(Math.min(shownHints + 1, hints.length), hints.length) }), _jsx("button", { type: "button", className: "ghost", onClick: () => {
                             reportedGoals.current.clear();
                             setHost(createHost(kind));
                             setLines([]);

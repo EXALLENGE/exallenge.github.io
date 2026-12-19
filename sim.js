@@ -25,6 +25,22 @@ export function createMachine(incident) {
             errorLog: [],
             proved443: false,
             livePort: 443,
+            sawDig: false,
+            sawHosts: false,
+        };
+    }
+    if (incident === "dns") {
+        return {
+            incident,
+            files: {
+                "/etc/hosts": "127.0.0.1 localhost\n10.0.2.10 shop.example\n",
+                "/etc/resolv.conf": "nameserver 192.168.1.1\n",
+            },
+            errorLog: [],
+            proved443: false,
+            livePort: 443,
+            sawDig: false,
+            sawHosts: false,
         };
     }
     return {
@@ -36,6 +52,8 @@ export function createMachine(incident) {
         errorLog: [],
         proved443: false,
         livePort: 8080,
+        sawDig: false,
+        sawHosts: false,
     };
 }
 export function goalsFor(machine, lang = "ru") {
@@ -66,6 +84,8 @@ export function goalsFor(machine, lang = "ru") {
             },
         ];
     }
+    if (machine.incident === "dns")
+        return dnsGoals(machine, lang);
     const portFile = machine.files["/root/port.txt"] ?? "";
     const wrote8081 = /\b8081\b/.test(portFile);
     const wrote8080 = /\b8080\b/.test(portFile);
@@ -147,10 +167,10 @@ export function runCommand(machine, line) {
             output = tail(next, args.slice(1));
             break;
         case "ping":
-            output = ping(args.slice(1));
+            output = ping(next, args.slice(1));
             break;
         case "dig":
-            output = dig(args.slice(1));
+            output = dig(next, args.slice(1));
             break;
         case "curl": {
             const curl = runCurl(next, args.slice(1));
@@ -252,6 +272,8 @@ function cat(machine, args) {
     return args
         .map((arg) => {
         const path = expandPath(arg);
+        if (path === "/etc/hosts" && machine.incident === "dns")
+            machine.sawHosts = true;
         if (path === ERROR_LOG)
             return machine.errorLog.join("\n");
         const text = machine.files[path];
@@ -274,30 +296,101 @@ function tail(machine, args) {
     const lines = text ? text.split("\n") : [];
     return lines.slice(-20).join("\n");
 }
-function ping(args) {
+function ping(machine, args) {
     const host = [...args].reverse().find((arg) => !arg.startsWith("-") && !/^\d+$/.test(arg));
     if (!host)
         return "ping: usage error: Destination address required";
-    const ip = resolveName(host);
+    const ip = machine.incident === "dns" ? dnsIp(machine, host) : resolveName(host);
     if (!ip)
         return `ping: ${host}: Name or service not known`;
     const countFlag = args.indexOf("-c");
     const count = countFlag >= 0 ? Math.min(Math.max(Number(args[countFlag + 1]) || 1, 1), 4) : 2;
+    const alive = machine.incident !== "dns" || ip === "10.0.4.20" || ip === "127.0.0.1";
     const lines = [`PING ${host} (${ip}) 56(84) bytes of data.`];
+    if (!alive) {
+        lines.push("", `--- ${host} ping statistics ---`, `${count} packets transmitted, 0 received, 100% packet loss, time ${count * 1000}ms`);
+        return lines.join("\n");
+    }
     for (let i = 1; i <= count; i++) {
         lines.push(`64 bytes from ${ip}: icmp_seq=${i} ttl=54 time=18.${i} ms`);
     }
     lines.push("", `${count} packets transmitted, ${count} received, 0% packet loss`);
     return lines.join("\n");
 }
-function dig(args) {
+function dig(machine, args) {
     const name = args.find((arg) => !arg.startsWith("-") && arg !== "A");
     if (!name)
         return "dig: no name given";
     if (name.replace(/\.$/, "") === "shop.example") {
+        if (machine.incident === "dns") {
+            machine.sawDig = true;
+            return `;; ANSWER SECTION:\nshop.example.\t\t300\tIN\tA\t10.0.4.20`;
+        }
         return `;; ANSWER SECTION:\nshop.example.\t\t300\tIN\tA\t198.51.100.20`;
     }
     return `;; ANSWER SECTION:\n; ${name}: no answer`;
+}
+function dnsGoals(machine, lang) {
+    const wrote = machine.files["/root/address.txt"] ?? "";
+    const stale = /\b10\.0\.2\.10\b/.test(wrote);
+    const fresh = /\b10\.0\.4\.20\b/.test(wrote);
+    const looked = machine.sawDig && machine.sawHosts;
+    const current = shopAddress(machine);
+    let note;
+    if (stale && !looked) {
+        note = tr(lang, "В файле уже адрес, но dig и /etc/hosts ещё не смотрели вместе. Файл можно переписать.", "The file already has an address, but dig and /etc/hosts have not been read together yet. The file can be rewritten.");
+    }
+    else if (!stale && fresh) {
+        note = tr(lang, "10.0.4.20 — это ответ dig. Процесс читает /etc/hosts раньше DNS, и там shop.example всё ещё на другом адресе.", "10.0.4.20 is what dig returns. The process reads /etc/hosts before DNS, and shop.example is still on another address there.");
+    }
+    else if (!stale && /198\.51\.100\.20/.test(wrote)) {
+        note = tr(lang, "198.51.100.20 — адрес CDN из другой заявки. Здесь имя уводит на выключенную машину.", "198.51.100.20 is the CDN address from the other incident. Here the name leads to a machine that is off.");
+    }
+    let fixNote;
+    if (current !== "10.0.4.20" && current !== "10.0.2.10") {
+        fixNote = tr(lang, "Магазин отвечает на 10.0.4.20. Этот адрес печатает dig.", "The shop answers on 10.0.4.20. That is the address dig prints.");
+    }
+    return [
+        {
+            id: "address",
+            title: tr(lang, "Запишите в ~/address.txt адрес, на который имя ведёт процесс.", "Write into ~/address.txt the address the name sends the process to."),
+            done: stale && looked,
+            note,
+        },
+        {
+            id: "fix",
+            title: tr(lang, "Запрос по имени shop.example доходит до магазина.", "A request by the name shop.example reaches the shop."),
+            done: current === "10.0.4.20",
+            note: fixNote,
+        },
+    ];
+}
+function hostsLine(machine, name) {
+    for (const line of (machine.files["/etc/hosts"] ?? "").split("\n")) {
+        const trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith("#"))
+            continue;
+        const [ip, ...names] = trimmed.split(/\s+/);
+        if (names.includes(name))
+            return ip;
+    }
+    return null;
+}
+function shopAddress(machine) {
+    return hostsLine(machine, "shop.example") ?? "10.0.4.20";
+}
+function dnsIp(machine, host) {
+    const bare = host.replace(/\.$/, "");
+    if (/^\d+\.\d+\.\d+\.\d+$/.test(bare))
+        return bare;
+    const fromHosts = hostsLine(machine, bare);
+    if (fromHosts)
+        return fromHosts;
+    if (bare === "shop.example")
+        return "10.0.4.20";
+    if (bare === "localhost")
+        return "127.0.0.1";
+    return null;
 }
 function resolveName(host) {
     const bare = host.replace(/\.$/, "");
@@ -357,9 +450,23 @@ function runCurl(machine, args) {
     if ("error" in parsed)
         return { output: parsed.error };
     const { url, connectTimeout } = parsed;
-    const ip = resolveName(url.host);
+    const ip = machine.incident === "dns" ? dnsIp(machine, url.host) : resolveName(url.host);
     if (!ip) {
         return { output: `curl: (6) Could not resolve host: ${url.host}` };
+    }
+    if (machine.incident === "dns") {
+        if (ip === "10.0.4.20")
+            return { output: "HTTP/1.1 200 OK\nServer: nginx\n\ncatalog" };
+        if (ip === "10.0.2.10") {
+            return {
+                output: [
+                    `* Trying ${ip}:${url.port}...`,
+                    "* Connection timed out after 5000 milliseconds",
+                    `curl: (28) Failed to connect to ${url.host} port ${url.port} after 5000 ms: Timeout was reached`,
+                ].join("\n"),
+            };
+        }
+        return { output: `curl: (7) Failed to connect to ${url.host} port ${url.port} after 4 ms: Couldn't connect to server` };
     }
     if (machine.incident === "laptop") {
         if (ip === "198.51.100.20" && url.port === 443) {

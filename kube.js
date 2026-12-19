@@ -46,6 +46,78 @@ export function createCluster(kind) {
             ...blankFlags(),
         };
     }
+    if (kind === "port") {
+        return {
+            kind,
+            files: {},
+            pods: [
+                pod("checkout-7c9d8f9b-k2p9q", "checkout", "shop/checkout:2.3.0", "Running", {
+                    owner: "checkout",
+                    ip: "10.0.1.12",
+                    listen: 8081,
+                    age: "16m",
+                }),
+                pod("checkout-7c9d8f9b-m4n8s", "checkout", "shop/checkout:2.3.0", "Running", {
+                    owner: "checkout",
+                    ip: "10.0.1.18",
+                    node: "worker-2",
+                    listen: 8081,
+                    age: "16m",
+                }),
+            ],
+            deploys: [deploy("checkout", "shop/checkout:2.3.0", 1, 2, [
+                    { rev: 1, image: "shop/checkout:2.3.0" },
+                ])],
+            services: [svc("checkout", 8080)],
+            ...blankFlags(),
+        };
+    }
+    if (kind === "pending") {
+        return {
+            kind,
+            files: {},
+            pods: [
+                pod("checkout-7c9d8f9b-k2p9q", "checkout", "shop/checkout:2.3.0", "Pending", {
+                    owner: "checkout",
+                    request: "2",
+                    age: "9m",
+                }),
+            ],
+            deploys: [{ ...deploy("checkout", "shop/checkout:2.3.0", 1, 1, [
+                        { rev: 1, image: "shop/checkout:2.3.0" },
+                    ]), cpuRequest: "2" }],
+            services: [svc("checkout")],
+            ...blankFlags(),
+        };
+    }
+    if (kind === "ready") {
+        return {
+            kind,
+            files: {},
+            pods: [
+                pod("checkout-7c9d8f9b-k2p9q", "checkout", "shop/checkout:2.3.0", "Running", {
+                    owner: "checkout",
+                    ip: "10.0.1.12",
+                    listen: 8081,
+                    ready: false,
+                    age: "6m",
+                }),
+                pod("checkout-7c9d8f9b-m4n8s", "checkout", "shop/checkout:2.3.0", "Running", {
+                    owner: "checkout",
+                    ip: "10.0.1.18",
+                    node: "worker-2",
+                    listen: 8081,
+                    ready: false,
+                    age: "6m",
+                }),
+            ],
+            deploys: [{ ...deploy("checkout", "shop/checkout:2.3.0", 1, 2, [
+                        { rev: 1, image: "shop/checkout:2.3.0" },
+                    ]), probePath: "/healthz" }],
+            services: [svc("checkout", 8081)],
+            ...blankFlags(),
+        };
+    }
     return {
         kind,
         files: {},
@@ -75,6 +147,12 @@ export function goalsFor(cluster, lang = "ru") {
         return crashGoals(cluster, lang);
     if (cluster.kind === "endpoints")
         return endpointGoals(cluster, lang);
+    if (cluster.kind === "port")
+        return portGoals(cluster, lang);
+    if (cluster.kind === "pending")
+        return pendingGoals(cluster, lang);
+    if (cluster.kind === "ready")
+        return readyGoals(cluster, lang);
     return rolloutGoals(cluster, lang);
 }
 export function runKube(cluster, line, lang = "ru") {
@@ -226,6 +304,110 @@ function rolloutGoals(cluster, lang) {
         },
     ];
 }
+function portGoals(cluster, lang) {
+    const text = cause(cluster);
+    const named = /target[\s-]?port|\b8080\b/.test(text);
+    const listen = /\b8081\b/.test(text);
+    const selector = /\bselector\b/.test(text);
+    const looked = cluster.sawService && cluster.sawPodPort;
+    let note;
+    if (named && !looked) {
+        note = tr(lang, "В файле уже ответ, но describe service и порт пода ещё не смотрели вместе. Файл можно переписать.", "The file already has the answer, but describe service and the pod port have not been read together yet. The file can be rewritten.");
+    }
+    else if (!named && listen) {
+        note = tr(lang, "8081 — порт, который слушает под. Сервис всё ещё шлёт на targetPort 8080.", "8081 is the port the pod listens on. The service still sends to targetPort 8080.");
+    }
+    else if (!named && selector) {
+        note = tr(lang, "Selector уже app=checkout, и Endpoints заполнены. В строке Endpoints порт 8080, под слушает 8081.", "The selector is already app=checkout, and Endpoints are filled. The Endpoints line says port 8080, and the pod listens on 8081.");
+    }
+    const shop = cluster.services.find((item) => item.name === "shop");
+    const fixed = shop?.targetPort === 8081 && endpoints(cluster, "shop").length > 0;
+    return [
+        {
+            id: "cause",
+            title: tr(lang, "Запишите в ~/cause.txt порт, на который сервис шлёт запрос. Здесь это 8080.", "Write into ~/cause.txt the port the service sends to. Here that port is 8080."),
+            done: named && looked,
+            note,
+        },
+        {
+            id: "fix",
+            title: tr(lang, "Запрос на ClusterIP сервиса shop отвечает 200.", "A request to service shop's ClusterIP answers 200."),
+            done: fixed,
+            note: !fixed && shop && shop.targetPort !== 8080 && shop.targetPort !== 8081
+                ? tr(lang, "Под слушает 8081. targetPort сервиса должен совпасть с этим портом.", "The pod listens on 8081. The service targetPort has to match that port.")
+                : undefined,
+        },
+    ];
+}
+function pendingGoals(cluster, lang) {
+    const text = cause(cluster);
+    const pending = /\bpending\b/.test(text);
+    const other = /\b(crash|oom|pull|selector)\b|imagepull|памят/.test(text);
+    const cpu = /\bcpu\b/.test(text);
+    let note;
+    if (pending && !cluster.sawCheckout) {
+        note = tr(lang, "В файле уже ответ, но describe пода ещё не смотрели. Файл можно переписать.", "The file already has the answer, but describe of the pod has not been read yet. The file can be rewritten.");
+    }
+    else if (!pending && other) {
+        note = tr(lang, "Образ скачан, процесс не стартовал. В Events причина FailedScheduling, статус Pending.", "The image was pulled, and the process has not started. The Events reason is FailedScheduling, and the status is Pending.");
+    }
+    else if (!pending && cpu) {
+        note = tr(lang, "Ресурс в событии — cpu. В файл записывают статус: pending.", "The resource in the event is cpu. The file gets the status: pending.");
+    }
+    const running = cluster.pods.some((item) => item.app === "checkout" && item.status === "Running");
+    const request = cluster.deploys.find((item) => item.name === "checkout")?.cpuRequest;
+    let fixNote;
+    if (!running && cluster.recreatedSame) {
+        fixNote = tr(lang, "Под удалён и снова Pending: запрос cpu: 2 на узле не помещается.", "The pod was deleted and is Pending again: a cpu request of 2 does not fit on a node.");
+    }
+    else if (!running && request && request !== "2") {
+        fixNote = tr(lang, "На каждом узле свободно около 100m. Запрос больше этого снова оставляет под Pending.", "Each node has about 100m free. A larger request leaves the pod Pending again.");
+    }
+    return [
+        {
+            id: "cause",
+            title: tr(lang, "Запишите в ~/cause.txt, почему под не Running. Здесь это pending.", "Write into ~/cause.txt why the pod is not Running. Here that word is pending."),
+            done: pending && cluster.sawCheckout,
+            note,
+        },
+        {
+            id: "fix",
+            title: tr(lang, "Под checkout стал Running.", "The checkout pod became Running."),
+            done: running,
+            note: fixNote,
+        },
+    ];
+}
+function readyGoals(cluster, lang) {
+    const text = cause(cluster);
+    const named = /readiness|\bprobe\b|healthz/.test(text);
+    const selector = /\bselector\b/.test(text);
+    let note;
+    if (named && !cluster.sawCheckout) {
+        note = tr(lang, "В файле уже ответ, но describe пода ещё не смотрели. Файл можно переписать.", "The file already has the answer, but describe of the pod has not been read yet. The file can be rewritten.");
+    }
+    else if (!named && selector) {
+        note = tr(lang, "Selector уже app=checkout. Endpoints пустые, потому что Ready: False, и неготовый под в список не попадает.", "The selector is already app=checkout. Endpoints are empty because Ready is False, and a pod that is not ready stays out of the list.");
+    }
+    const pods = cluster.pods.filter((item) => item.app === "checkout");
+    const fixed = pods.length > 0 && pods.every((item) => item.status === "Running" && item.ready !== false) && endpoints(cluster, "shop").length > 0;
+    return [
+        {
+            id: "cause",
+            title: tr(lang, "Запишите в ~/cause.txt, почему у сервиса нет адресов. Здесь это readiness.", "Write into ~/cause.txt why the service has no addresses. Here that word is readiness."),
+            done: named && cluster.sawCheckout,
+            note,
+        },
+        {
+            id: "fix",
+            title: tr(lang, "Поды checkout стали Ready, и у сервиса появился адрес.", "The checkout pods became Ready, and the service got an address."),
+            done: fixed,
+            note: !fixed && cluster.recreatedSame
+                ? tr(lang, "Под поднят заново с пробой /healthz. Путь пробы у Deployment не менялся.", "The pod came back with the /healthz probe. The Deployment's probe path did not change.")
+                : undefined,
+        },
+    ];
+}
 function kubectl(cluster, raw, lang) {
     const stripped = stripNs(raw);
     if (stripped.otherNs)
@@ -240,6 +422,8 @@ function kubectl(cluster, raw, lang) {
         return logs(cluster, args.slice(1));
     if (sub === "set")
         return setCmd(cluster, args.slice(1));
+    if (sub === "patch")
+        return patch(cluster, args.slice(1));
     if (sub === "rollout")
         return rollout(cluster, args.slice(1));
     if (sub === "delete")
@@ -286,7 +470,7 @@ function get(cluster, args) {
             return deployYaml(items[0]);
         return table(["NAME", "READY", "UP-TO-DATE", "AVAILABLE", "AGE"], items.map((item) => {
             const owned = cluster.pods.filter((pod) => pod.owner === item.name);
-            const ready = owned.filter((pod) => pod.status === "Running").length;
+            const ready = owned.filter((pod) => pod.status === "Running" && pod.ready !== false).length;
             return [item.name, `${ready}/${item.replicas}`, String(item.replicas), String(ready), item.age];
         }));
     }
@@ -298,11 +482,14 @@ function get(cluster, args) {
     }
     const rows = cluster.services.map((item) => {
         const addrs = endpoints(cluster, item.name);
-        return [item.name, addrs.length ? addrs.map((ip) => `${ip}:8080`).join(",") : "<none>", item.age];
+        return [item.name, addrs.length ? addrs.map((ip) => `${ip}:${item.targetPort}`).join(",") : "<none>", item.age];
     });
     return table(["NAME", "ENDPOINTS", "AGE"], rows);
 }
 function describe(cluster, args) {
+    const head = args.find((arg) => !arg.startsWith("-"));
+    if (head === "node" || head === "nodes" || head === "no")
+        return describeNodes();
     const parsed = parseResource(args);
     if (!parsed)
         return "error: you must specify the type of resource to describe";
@@ -313,6 +500,8 @@ function describe(cluster, args) {
             return `Error from server (NotFound): pods "${parsed.name ?? chosen ?? ""}" not found`;
         if (pods.some((item) => item.app === "checkout"))
             cluster.sawCheckout = true;
+        if (pods.some((item) => item.listen))
+            cluster.sawPodPort = true;
         return pods.map(describePod).join("\n\n");
     }
     if (parsed.res === "deploy") {
@@ -320,7 +509,7 @@ function describe(cluster, args) {
         if (!item)
             return `Error from server (NotFound): deployments.apps "${parsed.name}" not found`;
         const owned = cluster.pods.filter((pod) => pod.owner === item.name);
-        const ready = owned.filter((pod) => pod.status === "Running").length;
+        const ready = owned.filter((pod) => pod.status === "Running" && pod.ready !== false).length;
         return [
             `Name:               ${item.name}`,
             "Namespace:          shop",
@@ -346,7 +535,8 @@ function describe(cluster, args) {
             "Type:              ClusterIP",
             `IP:                ${item.clusterIP}`,
             `Port:              ${item.port}/TCP`,
-            `Endpoints:         ${addrs.length ? addrs.map((ip) => `${ip}:8080`).join(",") : "<none>"}`,
+            `TargetPort:        ${item.targetPort}/TCP`,
+            `Endpoints:         ${addrs.length ? addrs.map((ip) => `${ip}:${item.targetPort}`).join(",") : "<none>"}`,
         ].join("\n");
     }
     return get(cluster, args);
@@ -396,7 +586,54 @@ function setCmd(cluster, args) {
         item.selectorApp = assign.slice("app=".length);
         return `service/${item.name} selector updated`;
     }
+    if (action === "resources") {
+        const parsed = parseResource(args.slice(1));
+        const match = args.join(" ").match(/cpu[=:]([0-9.]+m?)/);
+        if (!parsed || parsed.res !== "deploy" || !parsed.name || !match) {
+            return "error: kubectl set resources deployment/checkout --requests=cpu=100m";
+        }
+        const item = cluster.deploys.find((deploy) => deploy.name === parsed.name);
+        if (!item)
+            return `Error from server (NotFound): deployments.apps "${parsed.name}" not found`;
+        item.cpuRequest = match[1];
+        syncDeploy(cluster, item);
+        cluster.recreatedSame = false;
+        return `deployment.apps/${item.name} resource requirements updated`;
+    }
     return `error: unknown command "set ${action ?? ""}"`;
+}
+function patch(cluster, args) {
+    const parsed = parseResource(args);
+    const joined = args.join(" ");
+    if (!parsed?.name)
+        return "error: kubectl patch service/shop or deployment/checkout";
+    if (parsed.res === "svc") {
+        const match = joined.match(/targetPort\D+(\d+)/i);
+        if (!match)
+            return "error: patch should set spec.ports[0].targetPort";
+        const item = cluster.services.find((svc) => svc.name === parsed.name);
+        if (!item)
+            return `Error from server (NotFound): services "${parsed.name}" not found`;
+        item.targetPort = Number(match[1]);
+        return `service/${item.name} patched`;
+    }
+    if (parsed.res === "deploy") {
+        const item = cluster.deploys.find((deploy) => deploy.name === parsed.name);
+        if (!item)
+            return `Error from server (NotFound): deployments.apps "${parsed.name}" not found`;
+        const toReady = /["'/]\/ready["']/.test(joined) || /=\/ready\b/.test(joined);
+        if (!toReady && !joined.includes("healthz")) {
+            return "error: this patch changes the readiness probe path";
+        }
+        item.probePath = toReady ? "/ready" : "/healthz";
+        for (const pod of cluster.pods) {
+            if (pod.owner === item.name)
+                pod.ready = item.probePath === "/ready";
+        }
+        cluster.recreatedSame = false;
+        return `deployment.apps/${item.name} patched`;
+    }
+    return "error: kubectl patch service/shop or deployment/checkout";
 }
 function rollout(cluster, args) {
     const action = args[0];
@@ -467,44 +704,93 @@ function remove(cluster, args) {
         syncDeploy(cluster, item);
         if (item.image === "shop/checkout:2.3.1" && cluster.kind === "crash")
             cluster.recreatedSame = true;
+        if (cluster.kind === "pending" && !fits(item.cpuRequest))
+            cluster.recreatedSame = true;
+        if (cluster.kind === "ready" && item.probePath !== "/ready")
+            cluster.recreatedSame = true;
     }
     return names.map((name) => `pod "${name}" deleted`).join("\n");
 }
 function curl(cluster, args) {
     const target = args.find((arg) => !arg.startsWith("-")) ?? "";
-    if (!/shop|10\.43\.12\.8/.test(target))
+    const parsed = parseHttp(target);
+    const direct = cluster.pods.find((item) => item.ip && parsed.host === item.ip);
+    if (direct) {
+        const listen = direct.listen ?? 8080;
+        if (parsed.port !== listen)
+            return `curl: (7) Failed to connect to ${parsed.host} port ${parsed.port} after 4 ms: Couldn't connect to server`;
+        cluster.sawPodPort = true;
+        if (direct.ready === false && parsed.path.includes("healthz"))
+            return "HTTP/1.1 404 Not Found\nno such path";
+        return "HTTP/1.1 200 OK\ncheckout";
+    }
+    if (!/shop|10\.43\.12\.8/.test(parsed.host) && !/shop/.test(target))
         return "curl: (6) Could not resolve host";
     const addrs = endpoints(cluster, "shop");
     if (addrs.length === 0)
         return "HTTP/1.1 502 Bad Gateway\nno endpoints for service/shop";
+    const shop = cluster.services.find((item) => item.name === "shop");
+    const listen = cluster.pods.find((item) => item.ip === addrs[0])?.listen ?? 8080;
+    if ((shop?.targetPort ?? 8080) !== listen) {
+        return `HTTP/1.1 502 Bad Gateway\nconnect() failed (111: Connection refused) while connecting to upstream, upstream: "http://${addrs[0]}:${shop?.targetPort ?? 8080}/"`;
+    }
     return "HTTP/1.1 200 OK\ncheckout";
+}
+function parseHttp(raw) {
+    const withScheme = /^https?:\/\//.test(raw) ? raw : `http://${raw}`;
+    const match = withScheme.match(/^https?:\/\/([^/:]+)(?::(\d+))?(\/[^?#]*)?/);
+    if (!match)
+        return { host: raw, port: 80, path: "/" };
+    return {
+        host: match[1],
+        port: match[2] ? Number(match[2]) : withScheme.startsWith("https") ? 443 : 80,
+        path: match[3] ?? "/",
+    };
 }
 function syncDeploy(cluster, item) {
     cluster.pods = cluster.pods.filter((pod) => pod.owner !== item.name);
     for (let i = 0; i < item.replicas; i++) {
-        const status = statusFor(cluster.kind, item.image);
+        const status = statusFor(cluster, item);
+        const listen = cluster.kind === "port" || cluster.kind === "ready" ? 8081 : undefined;
+        const ready = cluster.kind === "ready" ? item.probePath === "/ready" : undefined;
         cluster.pods.push(pod(`${item.name}-7c9d8f9b-r${item.revision}${i}`, item.app, item.image, status, {
             owner: item.name,
             ip: status === "Running" ? `10.0.1.${30 + item.revision * 2 + i}` : "",
             node: i % 2 === 0 ? "worker-1" : "worker-2",
             restarts: status === "Running" ? 0 : 1,
+            listen,
+            ready,
+            request: item.cpuRequest,
             age: "5s",
         }));
     }
 }
-function statusFor(kind, image) {
-    if (image === "shop/checkout:2.3.0")
+function statusFor(cluster, item) {
+    if (cluster.kind === "pending")
+        return fits(item.cpuRequest) ? "Running" : "Pending";
+    if (item.image === "shop/checkout:2.3.0")
         return "Running";
-    if (image === "shop/checkout:2.3.1")
-        return kind === "crash" ? "CrashLoopBackOff" : "Running";
+    if (item.image === "shop/checkout:2.3.1")
+        return cluster.kind === "crash" ? "CrashLoopBackOff" : "Running";
     return "ImagePullBackOff";
+}
+function fits(value) {
+    return cpuMillis(value) > 0 && cpuMillis(value) <= 100;
+}
+function cpuMillis(value) {
+    if (!value)
+        return 2000;
+    if (value.endsWith("m"))
+        return Number(value.slice(0, -1));
+    const whole = Number(value);
+    return Number.isFinite(whole) ? whole * 1000 : 2000;
 }
 function endpoints(cluster, name) {
     const item = cluster.services.find((svc) => svc.name === name);
     if (!item)
         return [];
     return cluster.pods
-        .filter((pod) => pod.app === item.selectorApp && pod.status === "Running" && pod.ip)
+        .filter((pod) => pod.app === item.selectorApp && pod.status === "Running" && pod.ip && pod.ready !== false)
         .map((pod) => pod.ip);
 }
 function podTable(pods, opts) {
@@ -516,7 +802,7 @@ function podTable(pods, opts) {
     return table(headers, pods.map((item) => {
         const row = [
             item.name,
-            item.status === "Running" ? "1/1" : "0/1",
+            item.status === "Running" && item.ready !== false ? "1/1" : "0/1",
             item.status,
             String(item.restarts),
             item.age,
@@ -540,8 +826,18 @@ function describePod(item) {
     if (item.owner)
         lines.push(`Controlled By:    ReplicaSet/${item.owner}-7c9d8f9b`);
     lines.push("Containers:", `  ${item.app}:`, `    Image:        ${item.image}`);
-    if (item.status === "Running") {
+    if (item.listen)
+        lines.push(`    Ports:        ${item.listen}/TCP`);
+    if (item.status === "Running" && item.ready === false) {
+        lines.push("    State:        Running", "    Ready:        False", "    Readiness:    http-get http://:8081/healthz delay=0s timeout=1s period=10s #success=1 #failure=3");
+    }
+    else if (item.status === "Running") {
         lines.push("    State:        Running", "    Ready:        True");
+    }
+    else if (item.status === "Pending") {
+        lines.push("    State:        Waiting", "      Reason:     Unschedulable", "    Ready:        False");
+        if (item.request)
+            lines.push("    Requests:", `      cpu:        ${item.request}`);
     }
     else if (item.status === "OOMKilled") {
         lines.push("    State:        Terminated", "      Reason:     OOMKilled", "      Exit Code:  137", "    Ready:        False", "    Limits:", `      memory:     ${item.limit ?? "32Mi"}`);
@@ -553,7 +849,13 @@ function describePod(item) {
         lines.push("    State:        Waiting", "      Reason:     CrashLoopBackOff", "    Last State:   Terminated", "      Reason:     Error", "      Exit Code:  1", "    Ready:        False");
     }
     lines.push(`    Restart Count: ${item.restarts}`, "Events:");
-    if (item.status === "ImagePullBackOff") {
+    if (item.status === "Pending") {
+        lines.push("  Warning  FailedScheduling  default-scheduler  0/2 nodes are available: 2 Insufficient cpu.");
+    }
+    else if (item.ready === false) {
+        lines.push("  Warning  Unhealthy  kubelet  Readiness probe failed: HTTP probe failed with statuscode: 404");
+    }
+    else if (item.status === "ImagePullBackOff") {
         lines.push(`  Warning  Failed   kubelet  Failed to pull image "${item.image}": not found`);
         lines.push("  Warning  Failed   kubelet  Error: ErrImagePull");
     }
@@ -569,12 +871,16 @@ function describePod(item) {
     return lines.join("\n");
 }
 function logText(item) {
+    if (item.status === "Pending")
+        return `Error from server (BadRequest): container "${item.app}" in pod "${item.name}" is waiting to start: PodInitializing`;
     if (item.status === "CrashLoopBackOff")
         return "fatal: checkout handler: nil pointer";
     if (item.status === "ImagePullBackOff")
         return `Error from server (BadRequest): container "${item.app}" in pod "${item.name}" is waiting to start: image can't be pulled`;
     if (item.status === "OOMKilled")
         return "killed";
+    if (item.ready === false)
+        return "listening on :8081\nready at /ready\nGET /healthz 404";
     return item.image.endsWith("2.3.1")
         ? "listening on :8080\ncheckout 2.3.1"
         : "listening on :8080\ncheckout 2.3.0";
@@ -711,6 +1017,17 @@ function table(headers, rows) {
     const line = (row) => row.map((cell, index) => cell.padEnd(widths[index] ?? 0)).join("   ");
     return [line(headers), ...rows.map(line)].join("\n");
 }
+function describeNodes() {
+    const one = (name) => [
+        `Name:               ${name}`,
+        "Roles:              <none>",
+        "Allocatable:",
+        "  cpu:                2",
+        "Allocated resources:",
+        "  cpu                1900m (95%)",
+    ].join("\n");
+    return `${one("worker-1")}\n\n${one("worker-2")}`;
+}
 function cause(cluster) {
     return (cluster.files[CAUSE] ?? "").toLowerCase();
 }
@@ -720,6 +1037,7 @@ function blankFlags() {
         sawLabels: false,
         sawService: false,
         sawHistory: false,
+        sawPodPort: false,
         restartedSame: false,
         undidWrong: false,
         recreatedSame: false,
@@ -741,8 +1059,8 @@ function pod(name, app, image, status, extra = {}) {
 function deploy(name, image, revision, replicas, history) {
     return { name, app: name, image, replicas, revision, history, age: "20m" };
 }
-function svc(selectorApp) {
-    return { name: "shop", selectorApp, clusterIP: "10.43.12.8", port: 80, age: "20m" };
+function svc(selectorApp, targetPort = 8080) {
+    return { name: "shop", selectorApp, clusterIP: "10.43.12.8", port: 80, targetPort, age: "20m" };
 }
 function clone(cluster) {
     return {
