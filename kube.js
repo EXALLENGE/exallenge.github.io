@@ -1,6 +1,9 @@
 import { tr } from "./lang.js";
+import { createMore, goalsMore, isMore, isMoreCluster, runMore } from "./kubeMore.js";
 const CAUSE = "/root/cause.txt";
 export function createCluster(kind) {
+    if (isMore(kind))
+        return createMore(kind);
     if (kind === "crash") {
         return {
             kind,
@@ -143,6 +146,8 @@ export function createCluster(kind) {
     };
 }
 export function goalsFor(cluster, lang = "ru") {
+    if (isMoreCluster(cluster))
+        return goalsMore(cluster, lang);
     if (cluster.kind === "crash")
         return crashGoals(cluster, lang);
     if (cluster.kind === "endpoints")
@@ -156,6 +161,8 @@ export function goalsFor(cluster, lang = "ru") {
     return rolloutGoals(cluster, lang);
 }
 export function runKube(cluster, line, lang = "ru") {
+    if (isMoreCluster(cluster))
+        return runMore(cluster, line, lang);
     const trimmed = line.trim();
     if (!trimmed)
         return { cluster, output: "" };

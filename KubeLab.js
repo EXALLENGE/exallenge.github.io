@@ -5,7 +5,7 @@ import { CopyPrompt } from "./CopyPrompt.js";
 import { useI18n } from "./i18n.js";
 import { track } from "./track.js";
 import { createCluster, goalsFor, runKube } from "./kube.js";
-export function KubeLab({ focus, onCrash, onEndpoints, onRollout, onPort, onPending, onReady, }) {
+export function KubeLab({ focus, onCrash, onEndpoints, onRollout, onPort, onPending, onReady, onPay, onSplit, onVolume, onLookup, onNode, }) {
     const { text } = useI18n();
     const page = text.kube;
     const panels = [
@@ -15,6 +15,11 @@ export function KubeLab({ focus, onCrash, onEndpoints, onRollout, onPort, onPend
         { kind: "port", title: page.portTitle, intro: page.portIntro, story: page.portStory, hints: page.portHints, commands: page.portCommands, commandsTitle: page.portCommandsTitle, onDone: onPort, label: page.portCommand },
         { kind: "pending", title: page.pendingTitle, intro: page.pendingIntro, story: page.pendingStory, hints: page.pendingHints, commands: page.pendingCommands, commandsTitle: page.pendingCommandsTitle, onDone: onPending, label: page.pendingCommand },
         { kind: "ready", title: page.readyTitle, intro: page.readyIntro, story: page.readyStory, hints: page.readyHints, commands: page.readyCommands, commandsTitle: page.readyCommandsTitle, onDone: onReady, label: page.readyCommand },
+        { kind: "pay", title: page.payTitle, intro: page.payIntro, story: page.payStory, hints: page.payHints, commands: page.payCommands, commandsTitle: page.payCommandsTitle, onDone: onPay, label: page.payCommand },
+        { kind: "split", title: page.splitTitle, intro: page.splitIntro, story: page.splitStory, hints: page.splitHints, commands: page.splitCommands, commandsTitle: page.splitCommandsTitle, onDone: onSplit, label: page.splitCommand },
+        { kind: "volume", title: page.volumeTitle, intro: page.volumeIntro, story: page.volumeStory, hints: page.volumeHints, commands: page.volumeCommands, commandsTitle: page.volumeCommandsTitle, onDone: onVolume, label: page.volumeCommand },
+        { kind: "lookup", title: page.lookupTitle, intro: page.lookupIntro, story: page.lookupStory, hints: page.lookupHints, commands: page.lookupCommands, commandsTitle: page.lookupCommandsTitle, onDone: onLookup, label: page.lookupCommand },
+        { kind: "node", title: page.nodeTitle, intro: page.nodeIntro, story: page.nodeStory, hints: page.nodeHints, commands: page.nodeCommands, commandsTitle: page.nodeCommandsTitle, onDone: onNode, label: page.nodeCommand },
     ];
     return (_jsx(_Fragment, { children: panels.map((panel) => (_jsxs("div", { hidden: focus !== panel.kind, children: [_jsx("p", { className: "kicker", children: page.kicker }), _jsx("h1", { children: text.problems[panel.kind].title }), _jsx(ClusterCard, {}), _jsx(KubeTerminal, { kind: panel.kind, title: panel.title, intro: panel.intro, story: panel.story, hints: panel.hints, commands: panel.commands, commandsTitle: panel.commandsTitle, label: panel.label, onDone: panel.onDone })] }, panel.kind))) }));
 }
