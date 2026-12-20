@@ -1,0 +1,28 @@
+{
+  "k8sVersion": "v1.31.4",
+  "etcdVersion": "v3.5.17",
+  "kwokVersion": "v0.8.0",
+  "arch": "arm64",
+  "binaries": [
+    "etcd",
+    "etcdctl",
+    "kube-apiserver",
+    "kube-controller-manager",
+    "kube-scheduler",
+    "kubectl",
+    "kwok"
+  ],
+  "pki": [
+    "ca.crt",
+    "ca.key",
+    "apiserver.crt",
+    "apiserver.key",
+    "admin.crt",
+    "admin.key",
+    "sa.key",
+    "sa.pub",
+    "tokens.csv",
+    "kubeconfig",
+    "kubeconfig-remote"
+  ]
+}
